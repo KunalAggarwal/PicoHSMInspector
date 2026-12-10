@@ -12,6 +12,8 @@ Download the ZIP for your Mac’s architecture from the repository’s Releases 
 2. Select the device if more than one is listed. The app shows its USB identity and reads the HSM objects OpenSC exposes before sign-in.
 3. Select **Show protected entries** to enter the device's user PIN for a single inventory read. **Hide protected entries** returns to the signed-out view.
 4. Select **View** on a public or private key row. Public key details show the parameters the token provides and a copyable PEM when available. A private key row shows its metadata and the public key with the same object ID and algorithm when there is a unique match.
+5. Use **Rename Key** in key details and enter your User PIN to save the new label to the token. A Pico HSM key pair shares one label across its public and private entries.
+6. Select **View** on a data object to read its text or binary contents. Protected data requires the User PIN. Choose **Delete Data Object** and review the final confirmation to remove an object.
 
 The app reads inventory metadata and public key contents. Private key material stays on the device. The connected device controls which entries are available before and after PIN verification. An empty signed-out inventory can still contain protected entries. Pico FIDO and Pico OpenPGP show USB identity.
 
@@ -44,7 +46,7 @@ The writer checks the target again at confirmation and uses the exact bytes show
 
 For RSA PKCS #1 v1.5 and ECDSA, detached signatures can be verified externally with OpenSSL `dgst` and the corresponding hash. ECDSA signatures use ASN.1 DER. RSA-PSS uses MGF1 with the same hash and a salt the length of that hash. RSA and ECDSA hash files incrementally on the Mac and sign on the token. EdDSA, HMAC, and CMAC support up to 16 MB per operation. Detachable file signatures leave the original file untouched.
 
-When the token reports BOOTSEL confirmation enabled, the signing and key-pair generation sheets prompt you to press and release BOOTSEL when the LED signals.
+With firmware that reports live BOOTSEL status, signing and key generation show **Press BOOTSEL** and the remaining time when the device starts waiting. For older firmware, follow the LED. The LED stays mostly on with brief blinks while the device waits.
 
 Pico HSM over OpenSC may expose fewer mechanisms than the firmware supports. The standard OpenSC SmartCard-HSM driver commonly exposes RSA and classic EC key generation. AES, HMAC, and Edwards or Montgomery key generation appear when the module reports them. The token validates the selected curve when generating a key. Embedded document signatures and platform-specific code signing use separate workflows.
 

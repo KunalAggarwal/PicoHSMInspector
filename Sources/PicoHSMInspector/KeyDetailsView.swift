@@ -10,10 +10,13 @@ struct KeyDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var deletion: KeyDeletion?
+    @State private var renaming = false
 
     var body: some View {
         if let deletion {
             KeyDeletionView(target: deletion, model: model) { self.deletion = nil }
+        } else if renaming {
+            KeyRenameView(entry: entry, model: model) { renaming = false }
         } else {
             details
         }
@@ -59,6 +62,11 @@ struct KeyDetailsView: View {
             Divider()
 
             HStack {
+                if model.capabilities.writable, !entry.objectID.isEmpty,
+                   entry.kind != .secretKey || model.token?.identity.isHSM != true {
+                    Button("Rename Key…", systemImage: "pencil") { renaming = true }
+                        .disabled(model.isPerformingAction || model.pinState?.permitsEntry != true)
+                }
                 if model.capabilities.writable, let target = KeyDeletion(entry: entry, inventory: model.entries) {
                     Button("Delete Key…", role: .destructive) { deletion = target }
                 }

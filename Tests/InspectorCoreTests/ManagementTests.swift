@@ -121,6 +121,17 @@ final class ManagementTests: XCTestCase {
                                                    label: label, objectID: "") { true }) {
             guard case HSMError.duplicateDataLabel = $0 else { return XCTFail("\($0)") }
         }
+        let publicLabel = "Binary Data \(suffix)"
+        let binary = Data([0x00, 0x01, 0xFE, 0xFF])
+        let binaryFile = root.appendingPathComponent("binary-data")
+        try binary.write(to: binaryFile)
+        _ = try service.addObject(token: token, pin: PINInput("123456"),
+                                  source: .data(.file(binaryFile), isPrivate: false), label: publicLabel, objectID: "") { true }
+        let publicInventory = try service.readInventory(token: token) { true }
+        XCTAssertFalse(publicInventory.entries.contains { $0.kind == .data && $0.label == label })
+        let publicData = try XCTUnwrap(publicInventory.entries.first { $0.kind == .data && $0.label == publicLabel })
+        XCTAssertFalse(publicData.dataContentsRequirePIN)
+        XCTAssertEqual(try service.readDataObject(token: token, entry: publicData) { true }, binary)
 
         let certFile = root.appendingPathComponent("cert.pem")
         let caKeyFile = root.appendingPathComponent("temporary-software-key.pem")
@@ -129,7 +140,13 @@ final class ManagementTests: XCTestCase {
         let cert = try service.addObject(token: token, pin: PINInput("123456"), source: .certificate(certFile),
                                          label: "Test Certificate \(suffix)", objectID: "") { true }
         let refreshed = try service.readInventory(token: token, pin: PINInput("123456")) { true }
-        XCTAssertTrue(refreshed.entries.contains { $0.kind == .data && $0.label == label })
+        let protectedData = try XCTUnwrap(refreshed.entries.first { $0.kind == .data && $0.label == label })
+        XCTAssertTrue(protectedData.dataContentsRequirePIN)
+        XCTAssertThrowsError(try service.readDataObject(token: token, entry: protectedData) { true }) {
+            guard case DataObjectError.authenticationRequired = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(try service.readDataObject(token: token, pin: PINInput("123456"), entry: protectedData) { true },
+                       Data("hello".utf8))
         XCTAssertTrue(refreshed.entries.contains { $0.kind == .certificate && $0.objectID == cert.objectID })
 
         let sameLabel = "Deletion test \(suffix)"
@@ -149,6 +166,26 @@ final class ManagementTests: XCTestCase {
         XCTAssertThrowsError(try service.deleteKey(token: token, pin: PINInput("123456"), confirmed: target) { true }) {
             guard case KeyDeletionError.keyChanged = $0 else { return XCTFail("\($0)") }
         }
+
+        try service.deleteDataObject(token: token, pin: PINInput("123456"), confirmed: protectedData) { true }
+        let afterDataDeletion = try service.readInventory(token: token, pin: PINInput("123456")) { true }
+        XCTAssertFalse(afterDataDeletion.entries.contains { $0.kind == .data && $0.label == label })
+        XCTAssertEqual(try service.readDataObject(token: token, entry: publicData) { true }, binary)
+        XCTAssertTrue(afterDataDeletion.entries.contains { $0.kind == .privateKey && $0.objectID == neighbor.objectID })
+        XCTAssertThrowsError(try service.deleteDataObject(token: token, pin: PINInput("123456"),
+                                                          confirmed: protectedData) { true }) {
+            guard case DataObjectError.unavailable = $0 else { return XCTFail("\($0)") }
+        }
+        try service.deleteDataObject(token: token, pin: PINInput("123456"), confirmed: publicData) { true }
+        let afterPublicDeletion = try service.readInventory(token: token) { true }
+        XCTAssertFalse(afterPublicDeletion.entries.contains { $0.kind == .data && $0.label == publicLabel })
+
+        let keyToRename = try XCTUnwrap(afterDataDeletion.entries.first { $0.kind == .privateKey && $0.objectID == neighbor.objectID })
+        let renamedLabel = "Persistent signing key \(suffix)"
+        try service.renameKey(token: token, pin: PINInput("123456"), entry: keyToRename, name: renamedLabel) { true }
+        let afterRename = try service.readInventory(token: token, pin: PINInput("123456")) { true }
+        XCTAssertEqual(afterRename.entries.first { $0.kind == .privateKey && $0.objectID == neighbor.objectID }?.label, renamedLabel)
+        XCTAssertThrowsError(try service.renameKey(token: token, pin: PINInput("123456"), entry: keyToRename, name: "Stale") { true })
 
         if let secret = afterDeletion.entries.first(where: { $0.kind == .secretKey && $0.label.hasSuffix(suffix) }) {
             let target = try XCTUnwrap(KeyDeletion(entry: secret, inventory: afterDeletion.entries))

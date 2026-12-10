@@ -9,7 +9,7 @@ let package = Package(
         .library(name: "InspectorCore", targets: ["InspectorCore"])
     ],
     targets: [
-        .target(name: "Cryptoki", linkerSettings: [.linkedFramework("PCSC")]),
+        .target(name: "Cryptoki", linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("PCSC")]),
         .target(name: "InspectorCore", dependencies: ["Cryptoki"]),
         .executableTarget(name: "PicoHSMInspector", dependencies: ["InspectorCore"]),
         .testTarget(name: "InspectorCoreTests", dependencies: ["InspectorCore", "Cryptoki"])

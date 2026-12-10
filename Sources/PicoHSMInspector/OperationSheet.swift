@@ -46,10 +46,24 @@ struct OperationSheet: View {
     @State private var error: String?
     @State private var activeSubmission: UUID?
     @State private var confirmation: BOOTSELConfirmation?
+    @State private var keyGenerationStartedAt: Date?
+    @State private var buttonWait: BOOTSELWait = .idle
     @State private var savedAs: String?
     @State private var copied = false
 
     private var busy: Bool { activeSubmission != nil }
+
+    private var buttonMonitorSubmission: UUID? {
+        guard let confirmation, confirmation != .notRequired else { return nil }
+        return activeSubmission
+    }
+
+    private var usesButtonLED: Bool {
+        switch buttonWait {
+        case .unavailable, .unsupported: true
+        case .idle, .waiting: false
+        }
+    }
 
     private enum ResultValue: Sendable {
         case changed(TokenChange)
@@ -60,8 +74,8 @@ struct OperationSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if busy, let confirmation, confirmation != .notRequired {
-                confirmationPrompt(confirmation)
+            if busy {
+                operationStatus
             }
             Divider()
             ScrollView {
@@ -90,6 +104,10 @@ struct OperationSheet: View {
         .onAppear(perform: selectDefaults)
         .onChange(of: keyID) { selectDefaults() }
         .onChange(of: inputKind) { selectDefaults() }
+        .task(id: buttonMonitorSubmission) {
+            guard let submission = buttonMonitorSubmission, let device = model.device, device.family.canHaveHSM else { return }
+            await monitorButton(on: device.id, submission: submission)
+        }
         .onDisappear {
             pin = ""
             if operation.changesInventory, result != nil { model.refresh() }
@@ -110,19 +128,41 @@ struct OperationSheet: View {
         .padding(22)
     }
 
-    private func confirmationPrompt(_ confirmation: BOOTSELConfirmation) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(confirmation == .required ? "Press and release BOOTSEL" : "Watch the Pico Key’s LED")
-                    .font(.callout.weight(.semibold))
-                Text(confirmation == .required
-                     ? "Press the button on the Pico Key when its LED signals."
-                     : "If the LED signals, press and release BOOTSEL to approve the operation.")
-                    .font(.callout)
+    @ViewBuilder
+    private var operationStatus: some View {
+        if case .waiting(let seconds) = buttonWait {
+            statusBanner("hand.tap") {
+                Text("Press BOOTSEL").font(.callout.weight(.semibold))
+                Text("\(seconds) s remaining. Press and release the button on the Pico.")
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
+        } else if let keyGenerationStartedAt {
+            statusBanner("key") {
+                HStack(spacing: 8) {
+                    Text("Generating key pair…").font(.callout.weight(.semibold))
+                    Text("Elapsed \(keyGenerationStartedAt, style: .timer)")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                if usesButtonLED { buttonLEDFallback }
+            }
+        } else if usesButtonLED {
+            statusBanner("lightbulb") { buttonLEDFallback }
+        }
+    }
+
+    private var buttonLEDFallback: some View {
+        Text("For button confirmation, follow the Pico’s LED. The LED stays mostly on with brief blinks while it waits.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+    }
+
+    private func statusBanner<Content: View>(_ icon: String, @ViewBuilder content: () -> Content) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4, content: content)
         } icon: {
-            Image(systemName: "hand.tap")
+            Image(systemName: icon)
                 .foregroundStyle(Color.accentColor)
         }
         .accessibilityElement(children: .combine)
@@ -131,6 +171,16 @@ struct OperationSheet: View {
         .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
         .padding(.horizontal, 22)
         .padding(.bottom, 16)
+    }
+
+    private func monitorButton(on deviceID: UInt64, submission: UUID) async {
+        while !Task.isCancelled, buttonMonitorSubmission == submission, model.device?.id == deviceID {
+            let status = await BOOTSELWait.read(deviceID: deviceID)
+            guard !Task.isCancelled, buttonMonitorSubmission == submission, model.device?.id == deviceID else { return }
+            buttonWait = status
+            if case .unsupported = status { return }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
     }
 
     @ViewBuilder
@@ -396,6 +446,7 @@ struct OperationSheet: View {
         let submission = UUID()
         activeSubmission = submission
         confirmation = nil
+        buttonWait = .idle
         let keyType = self.keyType
         let label = self.label
         let id = objectID
@@ -412,6 +463,7 @@ struct OperationSheet: View {
         let showConfirmation: @Sendable (BOOTSELConfirmation) -> Void = { status in
             Task { @MainActor in
                 guard activeSubmission == submission else { return }
+                if operation == .key { keyGenerationStartedAt = Date() }
                 confirmation = status
             }
         }
@@ -419,6 +471,8 @@ struct OperationSheet: View {
             defer {
                 activeSubmission = nil
                 confirmation = nil
+                keyGenerationStartedAt = nil
+                buttonWait = .idle
             }
             do {
                 result = try await model.run(pin: input) { service, token, pin, connected in

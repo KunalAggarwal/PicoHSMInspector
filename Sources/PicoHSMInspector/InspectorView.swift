@@ -99,9 +99,13 @@ struct InspectorView: View {
                 if let token = model.token, let pinState = model.pinState {
                     PINSheet(token: token, pinState: pinState) { model.showProtected($0) }
                 }
-            case .key(let id):
+            case .details(let id):
                 if let entry = model.entries.first(where: { $0.id == id }) {
-                    KeyDetailsView(entry: entry, publicKey: entry.publicKeyDetails(in: model.entries), model: model)
+                    if entry.kind == .data {
+                        DataObjectView(entry: entry, model: model)
+                    } else {
+                        KeyDetailsView(entry: entry, publicKey: entry.publicKeyDetails(in: model.entries), model: model)
+                    }
                 }
             case .operation(let operation):
                 OperationSheet(operation: operation, model: model)
@@ -334,11 +338,11 @@ struct InspectorView: View {
                     TableColumn("Algorithm / format") { Text($0.algorithm.isEmpty ? "—" : $0.algorithm) }
                         .width(min: 115, ideal: 145)
                     TableColumn("Details") { entry in
-                        if [.publicKey, .privateKey, .secretKey].contains(entry.kind) {
-                            Button("View") { sheet = .key(entry.id) }
+                        if [.publicKey, .privateKey, .secretKey, .data].contains(entry.kind) {
+                            Button("View") { sheet = .details(entry.id) }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("View \(entry.kind.rawValue.lowercased()) details for \(entry.label.isEmpty ? entry.objectID : entry.label)")
-                                .disabled(model.phase != .ready)
+                                .disabled(model.phase != .ready || model.isPerformingAction)
                         }
                     }
                     .width(58)
@@ -368,7 +372,7 @@ private enum InspectorSheet: Hashable, Identifiable {
     case pin
     case setup
     case reset
-    case key(InventoryEntry.ID)
+    case details(InventoryEntry.ID)
     case operation(TokenOperation)
 
     var id: Self { self }

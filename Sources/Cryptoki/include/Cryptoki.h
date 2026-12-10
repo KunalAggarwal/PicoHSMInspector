@@ -23,4 +23,7 @@ int32_t inspector_transmit(InspectorCard *card, const uint8_t *command, uint32_t
                            uint8_t *response, uint32_t *response_length);
 void inspector_close_card(InspectorCard *card, int reset);
 
+/* Milliseconds remaining, zero when idle, -1 if unavailable, -2 if unsupported. */
+int32_t inspector_bootsel_wait(uint64_t registry_id);
+
 #endif

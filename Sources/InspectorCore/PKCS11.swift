@@ -32,6 +32,7 @@ public struct InventoryEntry: Identifiable, Sendable {
     let canSign: Bool?
     let destroyable: Bool?
     let uniqueID: [UInt8]?
+    let dataObject: DataObjectIdentity?
 
     public func publicKeyDetails(in entries: [InventoryEntry]) -> PublicKeyContents? {
         if kind == .publicKey { return publicKey }
@@ -276,7 +277,7 @@ struct Module {
         return try objects.compactMap { handle -> InventoryEntry? in
             guard let objectClass = try scalar(CKA_CLASS, of: handle, in: session),
                   let kind = ObjectKind(objectClass: objectClass) else { return nil }
-            let label = try attribute(CKA_LABEL, of: handle, in: session).map { text($0) } ?? ""
+            let label = try attribute(CKA_LABEL, of: handle, in: session) ?? []
             let idAttribute = kind == .data ? CKA_OBJECT_ID : CKA_ID
             let objectID = try attribute(idAttribute, of: handle, in: session) ?? []
             let algorithm: String
@@ -285,6 +286,7 @@ struct Module {
             var publicKey: PublicKeyContents?
             var destroyable: Bool?
             var uniqueID: [UInt8]?
+            var dataObject: DataObjectIdentity?
             switch kind {
             case .certificate:
                 algorithm = try scalar(CKA_CERTIFICATE_TYPE, of: handle, in: session) == CKC_X_509 ? "X.509" : ""
@@ -301,11 +303,13 @@ struct Module {
                 }
             case .data:
                 algorithm = ""
+                dataObject = try dataObjectIdentity(of: handle, label: label, objectID: objectID, in: session)
+                destroyable = try optionalAttribute(CKA_DESTROYABLE, of: handle, in: session)?.first.map { $0 != 0 }
             }
-            return InventoryEntry(id: handle, kind: kind, label: label,
+            return InventoryEntry(id: handle, kind: kind, label: text(label),
                                   objectID: objectID.map { String(format: "%02X", $0) }.joined(),
                                   algorithm: algorithm, publicKey: publicKey, keyType: keyType, canSign: canSign,
-                                  destroyable: destroyable, uniqueID: uniqueID)
+                                  destroyable: destroyable, uniqueID: uniqueID, dataObject: dataObject)
         }
         .sorted { ($0.kind.rawValue, $0.label, $0.objectID, $0.id) <
                   ($1.kind.rawValue, $1.label, $1.objectID, $1.id) }
@@ -378,27 +382,27 @@ struct Module {
     }
 
     func attribute(_ type: CK_ATTRIBUTE_TYPE, of handle: CK_OBJECT_HANDLE,
-                           in session: CK_SESSION_HANDLE) throws -> [UInt8]? {
+                   in session: CK_SESSION_HANDLE, maximumLength: Int = 4096) throws -> [UInt8]? {
         var attribute = CK_ATTRIBUTE(type: type, pValue: nil, ulValueLen: 0)
         let sizeResult = api.C_GetAttributeValue(session, handle, &attribute, 1)
-        guard try available(sizeResult, attribute) else { return nil }
+        guard try available(sizeResult, attribute, maximumLength: maximumLength) else { return nil }
         guard attribute.ulValueLen != 0 else { return [] }
         var bytes = [UInt8](repeating: 0, count: Int(attribute.ulValueLen))
         let result = bytes.withUnsafeMutableBytes {
             attribute.pValue = $0.baseAddress
             return api.C_GetAttributeValue(session, handle, &attribute, 1)
         }
-        guard try available(result, attribute), attribute.ulValueLen <= bytes.count else { return nil }
+        guard try available(result, attribute, maximumLength: maximumLength), attribute.ulValueLen <= bytes.count else { return nil }
         return Array(bytes.prefix(Int(attribute.ulValueLen)))
     }
 
-    private func available(_ result: CK_RV, _ attribute: CK_ATTRIBUTE) throws -> Bool {
+    private func available(_ result: CK_RV, _ attribute: CK_ATTRIBUTE, maximumLength: Int) throws -> Bool {
         switch result {
         case CKR_ATTRIBUTE_TYPE_INVALID, CKR_ATTRIBUTE_SENSITIVE, CKR_BUFFER_TOO_SMALL:
             return false
         default:
             try check(result, "Reading object metadata")
-            return attribute.ulValueLen <= 4096
+            return attribute.ulValueLen <= maximumLength
         }
     }
 
