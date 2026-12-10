@@ -75,18 +75,12 @@ struct OperationSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if busy {
-                operationStatus
-            }
+            if busy { operationStatus }
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 15) {
-                    if let result {
-                        resultView(result)
-                    } else {
-                        form
-                            .disabled(busy)
-                    }
+                    if let result { resultView(result) }
+                    else { form.disabled(busy) }
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .font(.callout)
@@ -106,7 +100,9 @@ struct OperationSheet: View {
         .onChange(of: keyID) { selectDefaults() }
         .onChange(of: inputKind) { selectDefaults() }
         .task(id: buttonMonitorSubmission) {
-            guard let submission = buttonMonitorSubmission, let device = model.device, device.family.canHaveHSM else { return }
+            guard let submission = buttonMonitorSubmission,
+                  let device = model.device,
+                  device.family.canHaveHSM else { return }
             await monitorButton(on: device.id, submission: submission)
         }
         .onDisappear {
@@ -190,9 +186,13 @@ struct OperationSheet: View {
     }
 
     private func monitorButton(on deviceID: UInt64, submission: UUID) async {
-        while !Task.isCancelled, buttonMonitorSubmission == submission, model.device?.id == deviceID {
+        while !Task.isCancelled,
+              buttonMonitorSubmission == submission,
+              model.device?.id == deviceID {
             let status = await BOOTSELWait.read(deviceID: deviceID)
-            guard !Task.isCancelled, buttonMonitorSubmission == submission, model.device?.id == deviceID else { return }
+            guard !Task.isCancelled,
+                  buttonMonitorSubmission == submission,
+                  model.device?.id == deviceID else { return }
             buttonWait = status
             if case .unsupported = status { return }
             try? await Task.sleep(for: .milliseconds(200))
@@ -429,6 +429,7 @@ struct OperationSheet: View {
         if operation != .verify { return true }
         return selectedKey.map { !model.isVisibleWithoutPIN($0) } ?? false
     }
+
     private var hasActionInputs: Bool { operation != .sign || !eligibleKeys.isEmpty }
 
     private var canSubmit: Bool {
