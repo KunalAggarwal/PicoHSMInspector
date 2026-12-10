@@ -74,18 +74,12 @@ struct OperationSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if busy {
-                operationStatus
-            }
+            if busy { operationStatus }
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 15) {
-                    if let result {
-                        resultView(result)
-                    } else {
-                        form
-                            .disabled(busy)
-                    }
+                    if let result { resultView(result) }
+                    else { form.disabled(busy) }
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .font(.callout)
@@ -105,7 +99,9 @@ struct OperationSheet: View {
         .onChange(of: keyID) { selectDefaults() }
         .onChange(of: inputKind) { selectDefaults() }
         .task(id: buttonMonitorSubmission) {
-            guard let submission = buttonMonitorSubmission, let device = model.device, device.family.canHaveHSM else { return }
+            guard let submission = buttonMonitorSubmission,
+                  let device = model.device,
+                  device.family.canHaveHSM else { return }
             await monitorButton(on: device.id, submission: submission)
         }
         .onDisappear {
@@ -130,7 +126,22 @@ struct OperationSheet: View {
 
     @ViewBuilder
     private var operationStatus: some View {
-        if case .waiting(let seconds) = buttonWait {
+        if confirmation == .required {
+            statusBanner("hand.tap") {
+                Text("BOOTSEL confirmation required")
+                    .font(.callout.weight(.semibold))
+                if case .waiting(let seconds) = buttonWait {
+                    Text("\(seconds) s remaining. Press and release BOOTSEL now.")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Press and release BOOTSEL when the Pico signals for confirmation.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                if usesButtonLED { buttonLEDFallback }
+            }
+        } else if case .waiting(let seconds) = buttonWait {
             statusBanner("hand.tap") {
                 Text("Press BOOTSEL").font(.callout.weight(.semibold))
                 Text("\(seconds) s remaining. Press and release the button on the Pico.")
@@ -153,7 +164,7 @@ struct OperationSheet: View {
     }
 
     private var buttonLEDFallback: some View {
-        Text("For button confirmation, follow the Pico’s LED. The LED stays mostly on with brief blinks while it waits.")
+        Text("The USB timing indicator is unavailable. Follow the Pico’s LED; it stays mostly on with brief blinks while it waits.")
             .font(.callout)
             .foregroundStyle(.secondary)
     }
@@ -174,9 +185,13 @@ struct OperationSheet: View {
     }
 
     private func monitorButton(on deviceID: UInt64, submission: UUID) async {
-        while !Task.isCancelled, buttonMonitorSubmission == submission, model.device?.id == deviceID {
+        while !Task.isCancelled,
+              buttonMonitorSubmission == submission,
+              model.device?.id == deviceID {
             let status = await BOOTSELWait.read(deviceID: deviceID)
-            guard !Task.isCancelled, buttonMonitorSubmission == submission, model.device?.id == deviceID else { return }
+            guard !Task.isCancelled,
+                  buttonMonitorSubmission == submission,
+                  model.device?.id == deviceID else { return }
             buttonWait = status
             if case .unsupported = status { return }
             try? await Task.sleep(for: .milliseconds(200))
@@ -413,6 +428,7 @@ struct OperationSheet: View {
         if operation != .verify { return true }
         return selectedKey.map { !model.isVisibleWithoutPIN($0) } ?? false
     }
+
     private var hasActionInputs: Bool { operation != .sign || !eligibleKeys.isEmpty }
 
     private var canSubmit: Bool {
