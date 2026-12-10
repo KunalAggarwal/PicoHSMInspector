@@ -26,7 +26,7 @@ fi
 cd "$project"
 swift build --scratch-path "$scratch" -c release
 binary_dir="$(swift build --scratch-path "$scratch" -c release --show-bin-path)"
-stage="$(mktemp -d "$destination/.pico-stage.XXXXXXXX")"
+stage="$(mktemp -d /private/tmp/pico-inspector-build.XXXXXXXX)"
 trap 'rm -rf "$stage"' EXIT
 
 app="$stage/Pico HSM Inspector.app"
@@ -46,6 +46,7 @@ for binary in "$app"/Contents/Frameworks/* "$app/Contents/MacOS/picotool"; do
     codesign "${sign_args[@]}" "$binary"
 done
 codesign "${sign_args[@]}" "$app"
+xattr -cr "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/picotool" version
 ditto -c -k --norsrc --keepParent "$app" "$stage/Pico HSM Inspector.zip"
