@@ -4,7 +4,7 @@ A native macOS app for inspecting Pico HSMs, managing keys and certificates, sig
 
 ## Download
 
-Download the ZIP for your Mac’s architecture from the repository’s Releases page when a release is published. Unzip it and open **Pico HSM Inspector.app**. It runs on macOS 14 or newer. An app you build yourself uses an ad hoc signature by default. For a download that launches under the default macOS Gatekeeper settings, publish a [Developer ID-signed, notarized build](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/).
+Get the ZIP for your Mac’s architecture from [GitHub Releases](https://github.com/KunalAggarwal/PicoHSMInspector/releases). Unzip it and open **Pico HSM Inspector.app**. It runs on macOS 14 or newer. Check the release notes for signing and notarization details.
 
 ## Use
 
@@ -61,7 +61,7 @@ swift test
 ./build-app.sh ./dist
 ```
 
-The build compiles for the current Mac architecture and fetches checksum-pinned dependency archives on the first run. The app ZIP and matching third-party source archive are written to `dist`. The GitHub Actions workflow builds separate Apple Silicon and Intel artifacts.
+The build compiles for the current Mac architecture and fetches checksum-pinned dependency archives on the first run. The app ZIP and matching third-party source archive are written to `dist`. Release artifacts are built locally and uploaded to GitHub Releases.
 
 - `PICO_LIVE_CHECK=1 swift test` reads an attached Pico HSM through OpenSC without sending a PIN.
 - `PICO_TEST_BUNDLED_OPENSC=/absolute/path/to/opensc-pkcs11.so swift test --filter testLiveBundledOpenSCModule` tests the packaged module directly on an attached token.
@@ -78,6 +78,10 @@ targets the build Mac’s architecture. Its matching dependency sources are in
 `dist/xcode/Pico HSM Inspector Third-Party Sources.tar`.
 
 For a terminal build, set `PICO_CODESIGN_IDENTITY` to your Developer ID Application identity and `PICO_NOTARY_PROFILE` to a local `notarytool` keychain profile, then run the build script. It signs the helpers and libraries, signs the app with hardened runtime, submits the ZIP for notarization, and staples the returned ticket before rebuilding the ZIP. Publish the app ZIP and corresponding third-party source archive for the release.
+
+## Support
+
+[Buy Kunal a coffee](https://buymeacoffee.com/kunalaggarwal)
 
 ## License
 
