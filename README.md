@@ -2,6 +2,8 @@
 
 A native macOS app for inspecting Pico HSMs, managing keys and certificates, signing and verifying data, and installing UF2 firmware. OpenSC, picotool, and their dependencies are included in the app bundle.
 
+![Pico HSM Inspector on macOS 27 with a sample Pico HSM and sample keys, certificate, and data object](docs/screenshot.png)
+
 ## Download
 
 Get the ZIP for your Mac’s architecture from [GitHub Releases](https://github.com/KunalAggarwal/PicoHSMInspector/releases). Unzip it and open **Pico HSM Inspector.app**. It runs on macOS 14 or newer. Check the release notes for signing and notarization details.
@@ -14,6 +16,8 @@ Get the ZIP for your Mac’s architecture from [GitHub Releases](https://github.
 4. Select **View** on a public or private key row. Public key details show the parameters the token provides and a copyable PEM when available. A private key row shows its metadata and the public key with the same object ID and algorithm when there is a unique match.
 5. Choose **Rename** next to a key in the inventory and enter your User PIN to save the new label to the token. A Pico HSM key pair shares one label across its public and private entries.
 6. Select **View** on a data object to read its text or binary contents. Protected data requires the User PIN. Choose **Delete Data Object** and review the final confirmation to remove an object.
+
+Use **Rename** beside the device heading to save a display name for that USB serial on this Mac.
 
 The app reads inventory metadata and public key contents. Private key material stays on the device. The connected device controls which entries are available before and after PIN verification. An empty signed-out inventory can still contain protected entries. Pico FIDO and Pico OpenPGP show USB identity.
 

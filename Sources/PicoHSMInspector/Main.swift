@@ -9,6 +9,7 @@ struct PicoHSMInspectorApp: App {
                 .frame(minWidth: 875, minHeight: 580)
         }
         .defaultSize(width: 1060, height: 680)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) {}
         }

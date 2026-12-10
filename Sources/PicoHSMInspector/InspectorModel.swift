@@ -27,7 +27,7 @@ final class InspectorModel: ObservableObject {
     private var fallbackTimer: Timer?
     private var task: Task<Void, Never>?
     private var request = ConnectionRequest()
-    private let worker = DispatchQueue(label: "local.picohsminspector.opensc", qos: .userInitiated)
+    private let worker = DispatchQueue(label: "local.picohsminspector.opensc", qos: .default)
     private let openSC = OpenSC()
 
     var device: USBDevice? { devices.first { $0.id == selection } }
@@ -422,7 +422,9 @@ final class InspectorModel: ObservableObject {
 
     private func perform<T: Sendable>(_ operation: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
-            worker.async {
+            // PC/SC waits on a system service at default QoS. Keep that priority even
+            // when a button action on the main actor submits the work.
+            worker.async(qos: .default, flags: .enforceQoS) {
                 continuation.resume(with: Result { try operation() })
             }
         }

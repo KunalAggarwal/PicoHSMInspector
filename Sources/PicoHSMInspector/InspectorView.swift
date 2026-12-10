@@ -3,23 +3,29 @@ import SwiftUI
 
 struct InspectorView: View {
     @StateObject private var model = InspectorModel()
+    @AppStorage("usbDeviceNames") private var deviceNamesData = Data()
     @State private var sheet: InspectorSheet?
     @State private var firmware: FirmwarePresentation?
+    @State private var namingDevice: USBDevice?
+    @State private var showsDeviceRename = false
+    @State private var deviceName = ""
 
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { model.selection }, set: { model.select($0) })) {
                 Section("USB devices") {
                     ForEach(model.devices) { device in
-                        Label {
+                        HStack(spacing: 8) {
+                            USBTrident()
+                                .foregroundStyle(model.selection == device.id ? Color.white : Color.accentColor)
+                                .frame(width: 18)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(device.family == .legacy ? "Pico Key" : device.family.rawValue)
+                                Text(deviceTitle(device, defaultName: device.family == .legacy ? "Pico Key" : device.family.rawValue))
+                                    .lineLimit(1)
                                 Text(device.usbID)
                                     .font(.caption.monospaced())
                                     .foregroundStyle(.secondary)
                             }
-                        } icon: {
-                            Image(systemName: "usbcreceptacle")
                         }
                         .padding(.vertical, 4)
                         .tag(device.id)
@@ -50,7 +56,15 @@ struct InspectorView: View {
             }
             .navigationTitle("Pico HSM Inspector")
             .toolbar {
-                ToolbarItemGroup {
+                ToolbarItem(placement: .navigation) {
+                    Text("Pico HSM Inspector")
+                        .font(.headline)
+                        .padding(.leading, 12)
+                }
+                if #available(macOS 26, *) {
+                    ToolbarSpacer(.flexible, placement: .primaryAction)
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
                     Button(action: showFirmware) {
                         Label("Flash Firmware", systemImage: "arrow.down.to.line")
                     }
@@ -92,6 +106,14 @@ struct InspectorView: View {
         }
         .sheet(item: $firmware) { presentation in
             FirmwareSheet(model: model, initialDevice: presentation.device)
+        }
+        .alert("Rename Device", isPresented: $showsDeviceRename, presenting: namingDevice) { device in
+            TextField("Device name", text: $deviceName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { saveDeviceName(for: device) }
+                .disabled(deviceName.trimmingCharacters(in: .whitespacesAndNewlines).count > 64)
+        } message: { _ in
+            Text("This name is saved on this Mac. Leave it blank to restore the default name.")
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -149,7 +171,7 @@ struct InspectorView: View {
     }
 
     private func deviceHeader(_ device: USBDevice) -> some View {
-        let title = device.family == .legacy && model.token != nil ? "Pico HSM" : device.family.rawValue
+        let defaultName = device.family == .legacy && model.token != nil ? "Pico HSM" : device.family.rawValue
         return HStack(spacing: 14) {
             Image(systemName: device.family.canHaveHSM ? "key.horizontal.fill" : "usbcreceptacle")
                 .font(.system(size: 22, weight: .medium))
@@ -158,9 +180,22 @@ struct InspectorView: View {
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(.largeTitle, design: .default, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 9) {
+                    Text(deviceTitle(device, defaultName: defaultName))
+                        .font(.system(.largeTitle, design: .default, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let key = namingKey(for: device) {
+                        Button("Rename…", systemImage: "pencil") {
+                            namingDevice = device
+                            deviceName = deviceNames[key] ?? ""
+                            showsDeviceRename = true
+                        }
+                        .controlSize(.small)
+                        .accessibilityLabel("Rename device")
+                    }
+                }
                 Label(device.family.bootChip == nil ? "USB connected" : "BOOTSEL mode", systemImage: "circle.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -172,6 +207,29 @@ struct InspectorView: View {
                     .disabled(model.isPerformingAction)
             }
         }
+    }
+
+    private var deviceNames: [String: String] {
+        (try? JSONDecoder().decode([String: String].self, from: deviceNamesData)) ?? [:]
+    }
+
+    private func namingKey(for device: USBDevice) -> String? {
+        guard !device.serial.isEmpty else { return nil }
+        return "\(device.vendor):\(device.serial.uppercased())"
+    }
+
+    private func deviceTitle(_ device: USBDevice, defaultName: String) -> String {
+        guard let key = namingKey(for: device), let name = deviceNames[key], !name.isEmpty else { return defaultName }
+        return name
+    }
+
+    private func saveDeviceName(for device: USBDevice) {
+        guard model.device?.id == device.id, let key = namingKey(for: device) else { return }
+        let trimmed = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count <= 64 else { return }
+        var names = deviceNames
+        names[key] = trimmed.isEmpty ? nil : trimmed
+        if let encoded = try? JSONEncoder().encode(names) { deviceNamesData = encoded }
     }
 
     private func usbDetails(_ device: USBDevice) -> some View {

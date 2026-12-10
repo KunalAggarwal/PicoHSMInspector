@@ -8,7 +8,7 @@ public enum BOOTSELWait: Sendable {
     case unsupported
 
     public static func read(deviceID: UInt64) async -> Self {
-        await Task.detached(priority: .userInitiated) {
+        await Task.detached(priority: .medium) {
             switch inspector_bootsel_wait(deviceID) {
             case 0: return Self.idle
             case -2: return Self.unsupported
