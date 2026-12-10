@@ -88,7 +88,8 @@ extension SetupProtocol {
         guard result == 0x9000, connectionIsCurrent(),
               let user = try? pinStatus(0x81), Self.isSet(user),
               let officer = try? pinStatus(0x88), Self.isSet(officer),
-              (try? hasOnlyDeviceObjects()) == true else { throw PicoSetupError.resetOutcomeUnknown }
+              (try? hasOnlyDeviceObjects()) == true,
+              (try? reportsBOOTSELConfirmation()) == true else { throw PicoSetupError.resetOutcomeUnknown }
     }
 
     private func authorizeReset(_ credential: PicoTokenReset.Credential, with input: PINInput) throws {

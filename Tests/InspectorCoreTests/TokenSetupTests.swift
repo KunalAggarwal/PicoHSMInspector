@@ -9,11 +9,23 @@ final class TokenSetupTests: XCTestCase {
         try setup.apply(mode: .newToken, officerPIN: PINInput("0123456789aBcDeF"), userPIN: PINInput("testPIN")) { true }
         XCTAssertEqual(card.writes, [[
             0x80, 0x50, 0x00, 0x00, 26,
-            0x80, 0x02, 0x00, 0x01, 0x81, 0x07
+            0x80, 0x02, 0x01, 0x01, 0x81, 0x07
         ] + Array("testPIN".utf8) + [
             0x82, 0x08, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x91, 0x01, 0x03
         ]])
+        XCTAssertTrue(try setup.reportsBOOTSELConfirmation())
         XCTAssertNil(try setup.eligibleMode())
+    }
+
+    func testInitializationIsUnconfirmedIfFirmwareIgnoresBOOTSELSetting() {
+        let card = TestCard()
+        card.ignoresOptions = true
+        let setup = SetupProtocol(transmit: card.send)
+        XCTAssertThrowsError(try setup.apply(mode: .newToken, officerPIN: PINInput("0123456789ABCDEF"),
+                                             userPIN: PINInput("123456")) { true }) {
+            guard case PicoSetupError.outcomeUnknown = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(card.writes.count, 1)
     }
 
     func testConfiguredAndNonemptyTokensCannotBeInitialized() throws {
@@ -39,6 +51,7 @@ final class TokenSetupTests: XCTestCase {
 
     func testPartialSetupUsesPINOnlyAndDetectsRetryChanges() throws {
         let card = TestCard()
+        card.options = [0x01, 0x01]
         card.officerStatus = 0x63C2
         let setup = SetupProtocol(transmit: card.send)
         let initial = try XCTUnwrap(setup.eligibleMode())
@@ -56,6 +69,7 @@ final class TokenSetupTests: XCTestCase {
         XCTAssertEqual(card.writes, [[
             0x00, 0x2C, 0x00, 0x81, 14, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF
         ] + Array("654321".utf8)])
+        XCTAssertTrue(try setup.reportsBOOTSELConfirmation())
     }
 
     func testIncorrectOfficerPINAndUncertainWriteAreNeverRetried() throws {
@@ -130,7 +144,23 @@ final class TokenSetupTests: XCTestCase {
         XCTAssertEqual(card.authentications.last, [0x00, 0x20, 0x00, 0x88, 8, 0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10])
         XCTAssertEqual(card.writes.count, 1)
         XCTAssertEqual(card.writes.first?[1], 0x50)
+        XCTAssertEqual(card.options, [0x01, 0x01])
+        XCTAssertTrue(try setup.reportsBOOTSELConfirmation())
         XCTAssertEqual(card.objects, [0xC4, 0x00, 0xCC, 0x00])
+    }
+
+    func testResetIsUnconfirmedIfTheTokenLeavesBOOTSELDisabled() throws {
+        let card = TestCard()
+        card.userStatus = 0x63C3
+        card.officerStatus = 0x63CF
+        card.ignoresOptions = true
+        let setup = SetupProtocol(transmit: card.send)
+        let user = try XCTUnwrap(try setup.resetAuthorizations().first)
+        XCTAssertThrowsError(try setup.reset(confirmed: user, currentPIN: PINInput("123456"),
+                                             officerPIN: PINInput("0123456789ABCDEF"), userPIN: PINInput("654321")) { true }) {
+            guard case PicoSetupError.resetOutcomeUnknown = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(card.writes.count, 1)
     }
 
     func testIncompleteWipeIsUnconfirmedAndIsNeverRetried() throws {
@@ -166,6 +196,8 @@ private final class TestCard {
     var objects: [UInt8] = [0xC4, 0x00, 0xCC, 0x00]
     var writeStatus: UInt16 = 0x9000
     var failWrite = false
+    var options: [UInt8] = [0x00, 0x01]
+    var ignoresOptions = false
     var writes: [[UInt8]] = []
     var authentications: [[UInt8]] = []
     var verifyStatus: UInt16 = 0x9000
@@ -173,7 +205,7 @@ private final class TestCard {
 
     func send(_ request: [UInt8]) throws -> CardReply {
         switch request[1] {
-        case 0xA4: return CardReply(data: [], status: 0x9000)
+        case 0xA4: return CardReply(data: [0x62, 0x07, 0x85, 0x05] + options + [0xFF, 0x06, 0x06], status: 0x9000)
         case 0x20:
             if request.count > 4 {
                 authentications.append(request)
@@ -191,7 +223,10 @@ private final class TestCard {
             if writeStatus == 0x9000 {
                 userStatus = 0x63C3
                 officerStatus = 0x63CF
-                if request[1] == 0x50, wipeObjects { objects = [0xC4, 0x00, 0xCC, 0x00] }
+                if request[1] == 0x50 {
+                    if !ignoresOptions { options = Array(request[7...8]) }
+                    if wipeObjects { objects = [0xC4, 0x00, 0xCC, 0x00] }
+                }
             }
             return CardReply(data: [], status: writeStatus)
         default: throw PicoSetupError.statusUnavailable

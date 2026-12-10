@@ -68,6 +68,9 @@ public enum BOOTSELConfirmation: Equatable, Sendable {
     case notRequired
     case unknown
 
+    // Bit in the high byte of the Pico HSM device options.
+    static let optionMask: UInt8 = 0x01
+
     init(selectReply: CardReply) {
         var response = selectReply.data[...]
         guard selectReply.status == 0x9000,
@@ -78,7 +81,7 @@ public enum BOOTSELConfirmation: Equatable, Sendable {
         while let tag = fields.first, let value = DER.read(tag: tag, from: &fields) {
             if tag == 0x85, value.count == 5, value[value.startIndex + 2] == 0xFF {
                 // The SELECT response returns the Pico HSM device options in big-endian order.
-                self = value[value.startIndex] & 0x01 != 0 ? .required : .notRequired
+                self = value[value.startIndex] & Self.optionMask != 0 ? .required : .notRequired
                 return
             }
         }

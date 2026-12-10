@@ -180,9 +180,14 @@ struct SetupProtocol {
 
         guard connectionIsCurrent(),
               let user = try? pinStatus(0x81), Self.isSet(user),
-              let officer = try? pinStatus(0x88), Self.isSet(officer) else {
+              let officer = try? pinStatus(0x88), Self.isSet(officer),
+              !current.isNewToken || (try? reportsBOOTSELConfirmation()) == true else {
             throw PicoSetupError.outcomeUnknown
         }
+    }
+
+    func reportsBOOTSELConfirmation() throws -> Bool {
+        try BOOTSELConfirmation(selectReply: transmit(Self.select)) == .required
     }
 
     func writeCredentials(officerPIN: PINInput, userPIN: PINInput, initializing: Bool,
@@ -207,8 +212,9 @@ struct SetupProtocol {
 
                 var command: [UInt8]
                 if initializing {
-                    // Enable user PIN reset via SO PIN and set three user PIN tries.
-                    command = [0x80, 0x50, 0x00, 0x00, UInt8(19 + user.count), 0x80, 0x02, 0x00, 0x01,
+                    // Require BOOTSEL confirmation, allow user PIN reset via SO PIN, and set three user PIN tries.
+                    command = [0x80, 0x50, 0x00, 0x00, UInt8(19 + user.count), 0x80, 0x02,
+                               BOOTSELConfirmation.optionMask, 0x01,
                                0x81, UInt8(user.count)]
                     command.reserveCapacity(24 + user.count)
                     command.append(contentsOf: user)
