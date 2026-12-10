@@ -56,13 +56,12 @@ struct InspectorView: View {
             }
             .navigationTitle("Pico HSM Inspector")
             .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    Text("Pico HSM Inspector")
-                        .font(.headline)
-                        .padding(.leading, 12)
-                }
                 if #available(macOS 26, *) {
+                    ToolbarItem(placement: .navigation) { toolbarTitle }
+                        .sharedBackgroundVisibility(.hidden)
                     ToolbarSpacer(.flexible, placement: .primaryAction)
+                } else {
+                    ToolbarItem(placement: .navigation) { toolbarTitle }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button(action: showFirmware) {
@@ -145,6 +144,12 @@ struct InspectorView: View {
 
     private func showFirmware() {
         firmware = FirmwarePresentation(device: model.device)
+    }
+
+    private var toolbarTitle: some View {
+        Text("Pico HSM Inspector")
+            .font(.headline)
+            .padding(.leading, 12)
     }
 
     private func deviceDetails(_ device: USBDevice) -> some View {
