@@ -1,0 +1,42 @@
+name: Build Pico HSM Inspector
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          command -v cmake || brew install cmake
+          command -v pkg-config || brew install pkgconf
+      - name: Run tests
+        run: swift test
+      - name: Package the app
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          ./build-app.sh ./dist
+          mv "dist/Pico HSM Inspector.zip" "dist/Pico HSM Inspector-$TARGET_ARCH.zip"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pico-hsm-inspector-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error

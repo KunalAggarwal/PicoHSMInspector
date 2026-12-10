@@ -1,0 +1,466 @@
+import InspectorCore
+import SwiftUI
+
+struct InspectorView: View {
+    @StateObject private var model = InspectorModel()
+    @State private var sheet: InspectorSheet?
+    @State private var firmware: FirmwarePresentation?
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: Binding(get: { model.selection }, set: { model.select($0) })) {
+                Section("USB devices") {
+                    ForEach(model.devices) { device in
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(device.family == .legacy ? "Pico Key" : device.family.rawValue)
+                                Text(device.usbID)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "usbcreceptacle")
+                        }
+                        .padding(.vertical, 4)
+                        .tag(device.id)
+                        .accessibilityElement(children: .combine)
+                    }
+                    if model.devices.isEmpty {
+                        Text("No devices connected")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 175, ideal: 210, max: 280)
+            .navigationTitle("Pico HSM Inspector")
+        } detail: {
+            Group {
+                if let device = model.device {
+                    deviceDetails(device)
+                } else {
+                    ContentUnavailableView(
+                        "Connect a Pico Key",
+                        systemImage: "usbcreceptacle",
+                        description: Text("Plug in your device to inspect it, or connect it in BOOTSEL mode to install firmware.")
+                    )
+                }
+            }
+            .navigationTitle("Pico HSM Inspector")
+            .toolbar {
+                ToolbarItemGroup {
+                    Button(action: showFirmware) {
+                        Label("Flash Firmware", systemImage: "arrow.down.to.line")
+                    }
+                    .help("Install a UF2 firmware image on a Pico in BOOTSEL mode")
+                    .disabled(model.phase == .readingProtected || model.isPerformingAction)
+                    if model.phase == .ready {
+                        Menu {
+                            Button("Generate Key…") { sheet = .operation(.key) }
+                                .disabled(model.capabilities.keyTypes.isEmpty)
+                            Button("Import Certificate…") { sheet = .operation(.certificate) }
+                            Button("Add Data Object…") { sheet = .operation(.data) }
+                        } label: {
+                            Label("Create", systemImage: "plus")
+                        }
+                        .disabled(!model.capabilities.writable || model.pinState?.permitsEntry != true || model.isPerformingAction)
+                        Button { sheet = .operation(.sign) } label: {
+                            Label("Sign", systemImage: "signature")
+                        }
+                        .disabled(model.isPerformingAction)
+                        Button { sheet = .operation(.verify) } label: {
+                            Label("Verify", systemImage: "checkmark.seal")
+                        }
+                        .disabled(model.isPerformingAction)
+                    }
+                    Button(action: model.refresh) {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help("Refresh devices and visible inventory")
+                    .disabled(model.phase == .readingProtected || model.isPerformingAction)
+                }
+            }
+        }
+        .task { model.start() }
+        .onChange(of: model.devices) { sheet = nil }
+        .onChange(of: model.selection) { sheet = nil }
+        .onChange(of: model.phase) {
+            if model.phase != .ready, model.phase != .needsSetup { sheet = nil }
+        }
+        .sheet(item: $firmware) { presentation in
+            FirmwareSheet(model: model, initialDevice: presentation.device)
+        }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .pin:
+                if let token = model.token, let pinState = model.pinState {
+                    PINSheet(token: token, pinState: pinState) { model.showProtected($0) }
+                }
+            case .key(let id):
+                if let entry = model.entries.first(where: { $0.id == id }) {
+                    KeyDetailsView(entry: entry, publicKey: entry.publicKeyDetails(in: model.entries), model: model)
+                }
+            case .operation(let operation):
+                OperationSheet(operation: operation, model: model)
+            case .setup:
+                if let setup = model.setup { TokenSetupSheet(setup: setup, model: model) }
+            case .reset:
+                TokenResetSheet(model: model)
+            }
+        }
+    }
+
+    private func showFirmware() {
+        firmware = FirmwarePresentation(device: model.device)
+    }
+
+    private func deviceDetails(_ device: USBDevice) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                deviceHeader(device)
+                HStack(alignment: .top, spacing: 12) {
+                    usbDetails(device)
+                    if device.family.canHaveHSM { tokenDetails }
+                }
+                Divider()
+                if device.family.bootChip != nil {
+                    Label("Ready for UF2 firmware", systemImage: "arrow.down.to.line")
+                        .font(.headline)
+                    Button("Flash Firmware…", action: showFirmware)
+                } else {
+                    inventoryBody
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 1220)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private func deviceHeader(_ device: USBDevice) -> some View {
+        let title = device.family == .legacy && model.token != nil ? "Pico HSM" : device.family.rawValue
+        return HStack(spacing: 14) {
+            Image(systemName: device.family.canHaveHSM ? "key.horizontal.fill" : "usbcreceptacle")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 48, height: 48)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(.largeTitle, design: .default, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Label(device.family.bootChip == nil ? "USB connected" : "BOOTSEL mode", systemImage: "circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .labelStyle(ConnectionLabelStyle())
+            }
+            Spacer()
+            if model.canReinitialize {
+                Button("Reinitialize Token…") { sheet = .reset }
+                    .disabled(model.isPerformingAction)
+            }
+        }
+    }
+
+    private func usbDetails(_ device: USBDevice) -> some View {
+        DetailsCard(title: "USB identity", icon: "usbcreceptacle") {
+            DetailLine(name: "Product", value: device.productName)
+            DetailLine(name: "Vendor", value: device.manufacturer)
+            DetailLine(name: "VID:PID", value: device.usbID, monospaced: true)
+            DetailLine(name: "USB serial", value: device.serial, monospaced: true)
+        }
+    }
+
+    private var tokenDetails: some View {
+        DetailsCard(title: "HSM token", icon: "externaldrive.badge.checkmark") {
+            if let token = model.token {
+                DetailLine(name: "Label", value: token.identity.label)
+                DetailLine(name: "Token serial", value: token.identity.serial, monospaced: true)
+                DetailLine(name: "Firmware", value: token.firmware, monospaced: true)
+                DetailLine(name: "Reader", value: token.identity.reader)
+            } else if let setup = model.setup {
+                DetailLine(name: "Reader", value: setup.reader)
+                DetailLine(name: "Status", value: "Setup required")
+            } else {
+                Text(tokenStatus)
+                    .foregroundStyle(.secondary)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, minHeight: 85, alignment: .topLeading)
+            }
+        }
+    }
+
+    private var tokenStatus: String {
+        switch model.phase {
+        case .connecting: "Connecting through OpenSC…"
+        case .chooseReader: "Select the reader for this device below."
+        default: "OpenSC token unavailable."
+        }
+    }
+
+    private var inventoryBody: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
+                Text("Inventory")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if model.phase == .ready || model.phase == .readingProtected {
+                    Text(model.entries.count.formatted())
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("\(model.entries.count) entries")
+                }
+                Spacer()
+                if model.showingProtected {
+                    Button("Hide protected entries", action: model.hideProtected)
+                } else if model.phase == .ready, model.pinState?.permitsEntry == true {
+                    Button {
+                        sheet = .pin
+                    } label: {
+                        Label("Show protected entries", systemImage: "lock")
+                    }
+                } else if let setup = model.setup, model.phase == .needsSetup {
+                    Button(setup.mode.title + "…") { sheet = .setup }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.isPerformingAction)
+                }
+            }
+
+            switch model.phase {
+            case .idle:
+                EmptyView()
+            case .unsupported:
+                inventoryMessage("HSM inventory is available for Pico HSM firmware.", icon: "info.circle")
+            case .needsSetup:
+                let isNew = model.setup?.mode.isNewToken == true
+                inventoryMessage(isNew ? "This Pico HSM is ready for first-time setup."
+                                       : "Set a user PIN using the existing Security Officer PIN.", icon: "key")
+            case .connecting:
+                HStack(spacing: 9) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading the HSM…").foregroundStyle(.secondary)
+                }
+                .padding(14)
+            case .unavailable(let message):
+                inventoryMessage(message, icon: "exclamationmark.circle")
+                if let diagnostic = model.setupDiagnostic {
+                    Text(diagnostic).font(.callout).foregroundStyle(.secondary)
+                }
+                if message == InspectorError.openSCMissing.localizedDescription {
+                    Link("OpenSC installation guide", destination: URL(string: "https://github.com/OpenSC/OpenSC/wiki/macOS-Quick-Start")!)
+                        .font(.callout)
+                }
+            case .chooseReader:
+                readerChoices
+            case .ready, .readingProtected:
+                inventoryResults
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var readerChoices: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Select the OpenSC reader that belongs to this Pico Key. Disconnect other tokens if you’re unsure.")
+                .foregroundStyle(.secondary)
+                .font(.callout)
+            ForEach(model.candidates) { token in
+                Button {
+                    model.choose(token)
+                } label: {
+                    HStack {
+                        Image(systemName: "smartcard")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(token.displayName).fontWeight(.medium)
+                            Text([token.identity.reader, token.identity.serial].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    private var inventoryResults: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.phase == .readingProtected {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading protected entries…").foregroundStyle(.secondary)
+                }
+                .font(.callout)
+            } else if let notice = model.pinNotice ?? model.pinState?.message {
+                Label(notice, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
+            if let diagnostic = model.setupDiagnostic {
+                Text(diagnostic).font(.callout).foregroundStyle(.secondary)
+            }
+            if model.entries.isEmpty {
+                let message = model.showingProtected ? "The token returned no inventory entries."
+                    : "No entries are visible without signing in."
+                inventoryMessage(message, icon: "tray")
+            } else {
+                if model.showingProtected {
+                    Label("Includes protected entries", systemImage: "lock.open")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Table(model.entries) {
+                    TableColumn("Type") { Text($0.kind.rawValue) }
+                        .width(min: 90, ideal: 110)
+                    TableColumn("Label") { Text($0.label.isEmpty ? "—" : $0.label) }
+                        .width(min: 125, ideal: 210)
+                    TableColumn("ID") { Text($0.objectID.isEmpty ? "—" : $0.objectID).monospaced() }
+                        .width(min: 100, ideal: 145)
+                    TableColumn("Algorithm / format") { Text($0.algorithm.isEmpty ? "—" : $0.algorithm) }
+                        .width(min: 115, ideal: 145)
+                    TableColumn("Details") { entry in
+                        if [.publicKey, .privateKey, .secretKey].contains(entry.kind) {
+                            Button("View") { sheet = .key(entry.id) }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("View \(entry.kind.rawValue.lowercased()) details for \(entry.label.isEmpty ? entry.objectID : entry.label)")
+                                .disabled(model.phase != .ready)
+                        }
+                    }
+                    .width(58)
+                }
+                .alternatingRowBackgrounds()
+                .frame(minHeight: 170, idealHeight: 250, maxHeight: 340)
+            }
+        }
+    }
+
+    private func inventoryMessage(_ message: String, icon: String) -> some View {
+        Label(message, systemImage: icon)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+private struct FirmwarePresentation: Identifiable {
+    let id = UUID()
+    let device: USBDevice?
+}
+
+private enum InspectorSheet: Hashable, Identifiable {
+    case pin
+    case setup
+    case reset
+    case key(InventoryEntry.ID)
+    case operation(TokenOperation)
+
+    var id: Self { self }
+}
+
+private struct DetailsCard<Content: View>: View {
+    let title: String
+    let icon: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: icon)
+                .font(.callout.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 3)
+            content
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.13)) }
+    }
+}
+
+private struct DetailLine: View {
+    let name: String
+    let value: String
+    var monospaced = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(name)
+                .foregroundStyle(.secondary)
+                .frame(width: 80, alignment: .leading)
+            Text(value.isEmpty ? "—" : value)
+                .font(monospaced ? .callout.monospaced() : .callout)
+                .textSelection(.enabled)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ConnectionLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon
+                .font(.system(size: 6))
+                .foregroundStyle(.green)
+            configuration.title
+        }
+    }
+}
+
+private struct PINSheet: View {
+    let token: Token
+    let pinState: PINState
+    let submitPIN: (PINInput) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var pinFocused: Bool
+    @State private var pin = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Show protected entries")
+                .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text([token.displayName, token.identity.serial].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            SecureField("User PIN", text: $pin)
+                .focused($pinFocused)
+            if let message = pinState.message {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Show entries") {
+                    let input = PINInput(pin)
+                    pin = ""
+                    dismiss()
+                    submitPIN(input)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(pin.isEmpty || !pinState.permitsEntry)
+            }
+        }
+        .padding(22)
+        .frame(width: 382)
+        .onAppear { pinFocused = true }
+        .onDisappear { pin = "" }
+    }
+}
