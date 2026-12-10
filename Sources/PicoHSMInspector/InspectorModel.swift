@@ -139,6 +139,16 @@ final class InspectorModel: ObservableObject {
         publicEntries.contains { $0.kind == entry.kind && $0.objectID == entry.objectID && $0.label == entry.label }
     }
 
+    func canRenameKey(_ entry: InventoryEntry) -> Bool {
+        guard phase == .ready, capabilities.writable, pinState?.permitsEntry == true,
+              !isPerformingAction, !entry.objectID.isEmpty else { return false }
+        switch entry.kind {
+        case .publicKey, .privateKey: return true
+        case .secretKey: return token?.identity.isHSM != true && token?.identity.isPicoReader != true
+        case .certificate, .data: return false
+        }
+    }
+
     func initialize(officerPIN: PINInput, userPIN: PINInput) async throws {
         guard phase == .needsSetup, !isPerformingAction, let setup else {
             officerPIN.clear()

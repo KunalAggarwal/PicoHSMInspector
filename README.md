@@ -12,7 +12,7 @@ Get the ZIP for your Mac’s architecture from [GitHub Releases](https://github.
 2. Select the device if more than one is listed. The app shows its USB identity and reads the HSM objects OpenSC exposes before sign-in.
 3. Select **Show protected entries** to enter the device's user PIN for a single inventory read. **Hide protected entries** returns to the signed-out view.
 4. Select **View** on a public or private key row. Public key details show the parameters the token provides and a copyable PEM when available. A private key row shows its metadata and the public key with the same object ID and algorithm when there is a unique match.
-5. Use **Rename Key** in key details and enter your User PIN to save the new label to the token. A Pico HSM key pair shares one label across its public and private entries.
+5. Choose **Rename** next to a key in the inventory and enter your User PIN to save the new label to the token. A Pico HSM key pair shares one label across its public and private entries.
 6. Select **View** on a data object to read its text or binary contents. Protected data requires the User PIN. Choose **Delete Data Object** and review the final confirmation to remove an object.
 
 The app reads inventory metadata and public key contents. Private key material stays on the device. The connected device controls which entries are available before and after PIN verification. An empty signed-out inventory can still contain protected entries. Pico FIDO and Pico OpenPGP show USB identity.

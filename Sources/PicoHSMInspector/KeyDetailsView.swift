@@ -62,10 +62,8 @@ struct KeyDetailsView: View {
             Divider()
 
             HStack {
-                if model.capabilities.writable, !entry.objectID.isEmpty,
-                   entry.kind != .secretKey || model.token?.identity.isHSM != true {
+                if model.canRenameKey(entry) {
                     Button("Rename Key…", systemImage: "pencil") { renaming = true }
-                        .disabled(model.isPerformingAction || model.pinState?.permitsEntry != true)
                 }
                 if model.capabilities.writable, let target = KeyDeletion(entry: entry, inventory: model.entries) {
                     Button("Delete Key…", role: .destructive) { deletion = target }

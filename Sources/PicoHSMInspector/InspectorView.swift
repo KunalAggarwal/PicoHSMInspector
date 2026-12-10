@@ -107,6 +107,10 @@ struct InspectorView: View {
                         KeyDetailsView(entry: entry, publicKey: entry.publicKeyDetails(in: model.entries), model: model)
                     }
                 }
+            case .renameKey(let id):
+                if let entry = model.entries.first(where: { $0.id == id }) {
+                    KeyRenameView(entry: entry, model: model) { self.sheet = nil }
+                }
             case .operation(let operation):
                 OperationSheet(operation: operation, model: model)
             case .setup:
@@ -337,15 +341,22 @@ struct InspectorView: View {
                         .width(min: 100, ideal: 145)
                     TableColumn("Algorithm / format") { Text($0.algorithm.isEmpty ? "—" : $0.algorithm) }
                         .width(min: 115, ideal: 145)
-                    TableColumn("Details") { entry in
+                    TableColumn("Actions") { entry in
                         if [.publicKey, .privateKey, .secretKey, .data].contains(entry.kind) {
-                            Button("View") { sheet = .details(entry.id) }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("View \(entry.kind.rawValue.lowercased()) details for \(entry.label.isEmpty ? entry.objectID : entry.label)")
-                                .disabled(model.phase != .ready || model.isPerformingAction)
+                            HStack(spacing: 10) {
+                                Button("View") { sheet = .details(entry.id) }
+                                    .accessibilityLabel("View \(entry.kind.rawValue.lowercased()) details for \(entry.label.isEmpty ? entry.objectID : entry.label)")
+                                    .disabled(model.phase != .ready || model.isPerformingAction)
+                                if entry.kind != .data {
+                                    Button("Rename…") { sheet = .renameKey(entry.id) }
+                                        .accessibilityLabel("Rename \(entry.label.isEmpty ? entry.objectID : entry.label)")
+                                        .disabled(!model.canRenameKey(entry))
+                                }
+                            }
+                            .buttonStyle(.borderless)
                         }
                     }
-                    .width(58)
+                    .width(125)
                 }
                 .alternatingRowBackgrounds()
                 .frame(minHeight: 170, idealHeight: 250, maxHeight: 340)
@@ -373,6 +384,7 @@ private enum InspectorSheet: Hashable, Identifiable {
     case setup
     case reset
     case details(InventoryEntry.ID)
+    case renameKey(InventoryEntry.ID)
     case operation(TokenOperation)
 
     var id: Self { self }
