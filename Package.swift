@@ -4,7 +4,10 @@ import PackageDescription
 let package = Package(
     name: "PicoHSMInspector",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "PicoHSMInspector", targets: ["PicoHSMInspector"])],
+    products: [
+        .executable(name: "PicoHSMInspector", targets: ["PicoHSMInspector"]),
+        .library(name: "InspectorCore", targets: ["InspectorCore"])
+    ],
     targets: [
         .target(name: "Cryptoki", linkerSettings: [.linkedFramework("PCSC")]),
         .target(name: "InspectorCore", dependencies: ["Cryptoki"]),

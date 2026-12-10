@@ -117,7 +117,7 @@ struct OperationSheet: View {
                     .font(.callout.weight(.semibold))
                 Text(confirmation == .required
                      ? "Press the button on the Pico Key when its LED signals."
-                     : "If the LED signals, press and release BOOTSEL to approve signing.")
+                     : "If the LED signals, press and release BOOTSEL to approve the operation.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -426,7 +426,8 @@ struct OperationSheet: View {
                     case .key:
                         guard let pin, let keyType else { throw HSMError.unsupported }
                         return .changed(try service.createKey(token: token, pin: pin, type: keyType,
-                                                              label: label, objectID: id, connectionIsCurrent: connected))
+                                                              label: label, objectID: id, onGenerating: showConfirmation,
+                                                              connectionIsCurrent: connected))
                     case .certificate:
                         guard let pin, let objectFile else { throw HSMError.invalidCertificate }
                         return .changed(try service.addObject(token: token, pin: pin, source: .certificate(objectFile),

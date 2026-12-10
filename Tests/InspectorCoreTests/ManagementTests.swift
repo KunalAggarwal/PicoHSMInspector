@@ -46,8 +46,11 @@ final class ManagementTests: XCTestCase {
         let message = MessageSource.file(file)
 
         for (type, algorithm) in [(KeyType.rsa2048, SignatureAlgorithm.rsa256), (.p256, .ec256)] {
+            var generationNotifications: [BOOTSELConfirmation] = []
             let change = try service.createKey(token: token, pin: PINInput("123456"), type: type,
-                                               label: "\(type.rawValue) \(suffix)", objectID: "") { true }
+                                               label: "\(type.rawValue) \(suffix)", objectID: "",
+                                               onGenerating: { generationNotifications.append($0) }) { true }
+            XCTAssertEqual(generationNotifications, [.unknown])
             let id = try XCTUnwrap(change.objectID)
             XCTAssertThrowsError(try service.createKey(token: token, pin: PINInput("123456"), type: type,
                                                        label: "Duplicate", objectID: id) { true }) {

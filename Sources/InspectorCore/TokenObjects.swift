@@ -17,6 +17,7 @@ public enum HSMError: LocalizedError, Sendable {
     case inputChanged
     case invalidSignature
     case perUsePINRequired
+    case keyPairConfirmationFailed
 
     public var errorDescription: String? {
         switch self {
@@ -34,6 +35,8 @@ public enum HSMError: LocalizedError, Sendable {
         case .inputChanged: "The file changed while it was being read. Choose it again when it is ready."
         case .invalidSignature: "The signature has an invalid format for this key and algorithm."
         case .perUsePINRequired: "This key requires a separate per-use authentication flow."
+        case .keyPairConfirmationFailed:
+            "The Pico HSM could not generate the key pair (PKCS#11 0x5). If its LED signals during key generation, press and release BOOTSEL. Refresh the inventory before retrying."
         }
     }
 }
@@ -50,17 +53,29 @@ public struct TokenChange: Sendable {
 
 extension OpenSC {
     public func createKey(token: Token, pin: PINInput, type: KeyType, label: String, objectID: String,
+                          onGenerating: ((BOOTSELConfirmation) -> Void)? = nil,
                           connectionIsCurrent: () -> Bool) throws -> TokenChange {
         defer { pin.clear() }
         let name = try normalizedLabel(label)
         let requestedID = try objectIdentifier(objectID)
+        guard connectionIsCurrent() else { throw InspectorError.deviceChanged }
+        // The Pico HSM can require BOOTSEL when it uses its device key to attest a new key pair.
+        let confirmation: BOOTSELConfirmation = type.descriptor.isPair && onGenerating != nil
+            ? .read(from: token.identity) : .unknown
         return try withSession(token: token, pin: pin, writing: true, connectionIsCurrent: connectionIsCurrent) {
             module, current, session in
             let capabilities = try module.capabilities(at: current.slot)
             guard capabilities.keyTypes.contains(type) else { throw HSMError.unsupported }
             let id = try module.availableID(requestedID, in: session)
             guard connectionIsCurrent() else { throw InspectorError.deviceChanged }
-            try module.generateKey(type.descriptor, label: name, id: id, capabilities: capabilities, in: session)
+            if type.descriptor.isPair { onGenerating?(confirmation) }
+            do {
+                try module.generateKey(type.descriptor, label: name, id: id, capabilities: capabilities, in: session)
+            } catch InspectorError.operation(_, let code)
+                        where code == CKR_GENERAL_ERROR && type.descriptor.isPair &&
+                        current.identity.isPicoReader && confirmation != .notRequired {
+                throw HSMError.keyPairConfirmationFailed
+            }
             return TokenChange(label: name, objectID: hexID(id))
         }
     }

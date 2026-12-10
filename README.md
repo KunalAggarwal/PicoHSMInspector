@@ -44,7 +44,7 @@ The writer checks the target again at confirmation and uses the exact bytes show
 
 For RSA PKCS #1 v1.5 and ECDSA, detached signatures can be verified externally with OpenSSL `dgst` and the corresponding hash. ECDSA signatures use ASN.1 DER. RSA-PSS uses MGF1 with the same hash and a salt the length of that hash. RSA and ECDSA hash files incrementally on the Mac and sign on the token. EdDSA, HMAC, and CMAC support up to 16 MB per operation. Detachable file signatures leave the original file untouched.
 
-When the token reports BOOTSEL confirmation enabled, the signing sheet prompts you to press and release BOOTSEL when the LED signals.
+When the token reports BOOTSEL confirmation enabled, the signing and key-pair generation sheets prompt you to press and release BOOTSEL when the LED signals.
 
 Pico HSM over OpenSC may expose fewer mechanisms than the firmware supports. The standard OpenSC SmartCard-HSM driver commonly exposes RSA and classic EC key generation. AES, HMAC, and Edwards or Montgomery key generation appear when the module reports them. The token validates the selected curve when generating a key. Embedded document signatures and platform-specific code signing use separate workflows.
 
@@ -68,7 +68,14 @@ The build compiles for the current Mac architecture and fetches checksum-pinned 
 
 ### Sign for distribution
 
-Set `PICO_CODESIGN_IDENTITY` to your Developer ID Application identity and `PICO_NOTARY_PROFILE` to a local `notarytool` keychain profile, then run the build script. It signs the helpers and libraries, signs the app with hardened runtime, submits the ZIP for notarization, and staples the returned ticket before rebuilding the ZIP. Publish the app ZIP and corresponding third-party source archive for the release.
+Open **Pico HSM Inspector.xcodeproj** and choose the **Pico HSM Inspector** app
+target. Select your team under **Signing & Capabilities**, then choose
+**Product → Archive**. In Organizer, choose **Distribute App → Developer ID**
+for a notarized build to publish outside the Mac App Store. The Xcode archive
+targets the build Mac’s architecture. Its matching dependency sources are in
+`dist/xcode/Pico HSM Inspector Third-Party Sources.tar`.
+
+For a terminal build, set `PICO_CODESIGN_IDENTITY` to your Developer ID Application identity and `PICO_NOTARY_PROFILE` to a local `notarytool` keychain profile, then run the build script. It signs the helpers and libraries, signs the app with hardened runtime, submits the ZIP for notarization, and staples the returned ticket before rebuilding the ZIP. Publish the app ZIP and corresponding third-party source archive for the release.
 
 ## License
 

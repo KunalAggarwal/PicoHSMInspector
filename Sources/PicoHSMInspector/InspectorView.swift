@@ -167,7 +167,9 @@ struct InspectorView: View {
     }
 
     private func usbDetails(_ device: USBDevice) -> some View {
-        DetailsCard(title: "USB identity", icon: "usbcreceptacle") {
+        DetailsCard(title: "USB identity") {
+            USBTrident()
+        } content: {
             DetailLine(name: "Product", value: device.productName)
             DetailLine(name: "Vendor", value: device.manufacturer)
             DetailLine(name: "VID:PID", value: device.usbID, monospaced: true)
@@ -176,7 +178,9 @@ struct InspectorView: View {
     }
 
     private var tokenDetails: some View {
-        DetailsCard(title: "HSM token", icon: "externaldrive.badge.checkmark") {
+        DetailsCard(title: "HSM token") {
+            Image(systemName: "externaldrive.badge.checkmark")
+        } content: {
             if let token = model.token {
                 DetailLine(name: "Label", value: token.identity.label)
                 DetailLine(name: "Token serial", value: token.identity.serial, monospaced: true)
@@ -370,14 +374,50 @@ private enum InspectorSheet: Hashable, Identifiable {
     var id: Self { self }
 }
 
-private struct DetailsCard<Content: View>: View {
+private struct USBTrident: View {
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 16, y: size.height / 16)
+
+            var branches = Path()
+            branches.move(to: CGPoint(x: 8, y: 13))
+            branches.addLine(to: CGPoint(x: 8, y: 3.5))
+            branches.move(to: CGPoint(x: 8, y: 11))
+            branches.addLine(to: CGPoint(x: 3.5, y: 8.5))
+            branches.addLine(to: CGPoint(x: 3.5, y: 6.5))
+            branches.move(to: CGPoint(x: 8, y: 9))
+            branches.addLine(to: CGPoint(x: 12.5, y: 6.5))
+            branches.addLine(to: CGPoint(x: 12.5, y: 5))
+            context.stroke(branches, with: .foreground,
+                           style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+
+            var tips = Path()
+            tips.move(to: CGPoint(x: 8, y: 0.8))
+            tips.addLine(to: CGPoint(x: 5.9, y: 4.2))
+            tips.addLine(to: CGPoint(x: 10.1, y: 4.2))
+            tips.closeSubpath()
+            tips.addEllipse(in: CGRect(x: 2, y: 4.2, width: 3, height: 3))
+            tips.addRect(CGRect(x: 11, y: 2.6, width: 3, height: 3))
+            tips.addEllipse(in: CGRect(x: 6.35, y: 12, width: 3.3, height: 3.3))
+            context.fill(tips, with: .foreground)
+        }
+        .frame(width: 14, height: 14)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct DetailsCard<Icon: View, Content: View>: View {
     let title: String
-    let icon: String
+    @ViewBuilder let icon: Icon
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: icon)
+            Label {
+                Text(title)
+            } icon: {
+                icon
+            }
                 .font(.callout.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 3)
