@@ -38,9 +38,14 @@ fetch pico-sdk-2.3.0.tar.gz 243fc6c2ae4d1c89d03eba1ba538cb7b92ae2c35ba1d8b80da50
 arch="$(uname -m)"
 fingerprint="$(printf '%s\n' "${versions[@]}" | shasum -a 256 | cut -c 1-12)"
 build_dir="$cache/build-$arch-$fingerprint"
-openssl="$build_dir/openssl"
+openssl_prefix=/opt/pico-hsm-inspector/openssl
+openssl_layout="$(printf '%s\n' "$openssl_prefix" | shasum -a 256 | cut -c 1-12)"
+openssl_build="$build_dir/openssl-$openssl_layout"
+openssl_stage="$openssl_build/stage"
+openssl="$openssl_stage$openssl_prefix"
 usb="$build_dir/libusb"
-opensc_build="$build_dir/opensc-$(shasum -a 256 "$profile_patch" | cut -c 1-12)"
+opensc_layout="$(printf '%s\n' "$openssl_layout" "$(shasum -a 256 < "$profile_patch")" | shasum -a 256 | cut -c 1-12)"
+opensc_build="$build_dir/opensc-$opensc_layout"
 opensc_src="$opensc_build/opensc-0.27.1"
 picotool_src="$build_dir/picotool-2.3.1"
 picotool_build="$build_dir/picotool"
@@ -50,7 +55,7 @@ export LDFLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 jobs="$(sysctl -n hw.ncpu)"
 mkdir -p "$build_dir"
 for name in "${archives[@]}"; do
-    [[ "$name" != opensc-* ]] || continue
+    [[ "$name" != opensc-* && "$name" != openssl-* ]] || continue
     source="${name%.tar.*}"
     if [[ ! -d "$build_dir/$source" ]]; then
         tar xf "$downloads/$name" -C "$build_dir"
@@ -65,10 +70,14 @@ fi
 if [[ ! -f "$openssl/.built" ]]; then
     echo "Building OpenSSL for $arch"
     (
-        cd "$build_dir/openssl-3.5.10"
-        ./Configure "darwin64-$arch-cc" --prefix="$openssl" --libdir=lib no-shared no-tests no-module
+        mkdir -p "$openssl_build"
+        tar xf "$downloads/openssl-3.5.10.tar.gz" -C "$openssl_build"
+        cd "$openssl_build/openssl-3.5.10"
+        # Keep OpenSSL's compiled-in lookup paths independent of the build machine.
+        ./Configure "darwin64-$arch-cc" --prefix="$openssl_prefix" --openssldir="$openssl_prefix/ssl" \
+            --libdir=lib no-shared no-tests no-module
         make -j "$jobs" build_libs
-        make install_dev
+        make install_dev DESTDIR="$openssl_stage"
         touch "$openssl/.built"
     ) > "$build_dir/openssl.log" 2>&1 || { tail -70 "$build_dir/openssl.log" >&2; exit 1; }
 fi
@@ -135,6 +144,10 @@ for binary in "$libraries"/* "$app/Contents/MacOS/picotool"; do
         echo "Unbundled dependency in $binary" >&2
         exit 1
     fi
+    if LC_ALL=C strings -a "$binary" | grep -E '/Users/[^/[:space:]]+/' >/dev/null; then
+        echo "Local home-directory path embedded in $(basename "$binary")" >&2
+        exit 1
+    fi
 done
 
 cp "$opensc_src/COPYING" "$notices/OpenSC.txt"
@@ -148,4 +161,4 @@ cp "$picotool_src/lib/littlefs/LICENSE.md" "$notices/littlefs.txt"
 cp "$picotool_src/lib/oofatfs/LICENSE" "$notices/FatFs.txt"
 cp THIRD_PARTY.md "$notices/"
 cp LICENSE "$notices/Pico-HSM-Inspector.txt"
-tar -cf "$archive_destination" -C "$downloads" "${archives[@]}" -C "$packaging" opensc-bundle-profiles.patch
+COPYFILE_DISABLE=1 tar -cf "$archive_destination" -C "$downloads" "${archives[@]}" -C "$packaging" opensc-bundle-profiles.patch
