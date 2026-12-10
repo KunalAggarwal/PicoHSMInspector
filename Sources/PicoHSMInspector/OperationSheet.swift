@@ -2,6 +2,7 @@ import AppKit
 import InspectorCore
 import SwiftUI
 
+
 enum TokenOperation: String, Hashable {
     case key = "Generate Key"
     case certificate = "Import Certificate"
@@ -130,7 +131,22 @@ struct OperationSheet: View {
 
     @ViewBuilder
     private var operationStatus: some View {
-        if case .waiting(let seconds) = buttonWait {
+        if confirmation == .required {
+            statusBanner("hand.tap") {
+                Text("BOOTSEL confirmation required")
+                    .font(.callout.weight(.semibold))
+                if case .waiting(let seconds) = buttonWait {
+                    Text("\(seconds) s remaining. Press and release BOOTSEL now.")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Press and release BOOTSEL when the Pico signals for confirmation.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                if usesButtonLED { buttonLEDFallback }
+            }
+        } else if case .waiting(let seconds) = buttonWait {
             statusBanner("hand.tap") {
                 Text("Press BOOTSEL").font(.callout.weight(.semibold))
                 Text("\(seconds) s remaining. Press and release the button on the Pico.")
@@ -153,7 +169,7 @@ struct OperationSheet: View {
     }
 
     private var buttonLEDFallback: some View {
-        Text("For button confirmation, follow the Pico’s LED. The LED stays mostly on with brief blinks while it waits.")
+        Text("The USB timing indicator is unavailable. Follow the Pico’s LED; it stays mostly on with brief blinks while it waits.")
             .font(.callout)
             .foregroundStyle(.secondary)
     }
