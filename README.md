@@ -1,12 +1,12 @@
 # Pico HSM Inspector
 
-A native macOS app for inspecting Pico HSMs, managing keys and certificates, signing and verifying data, and installing UF2 firmware. OpenSC, picotool, and their dependencies are included in the app bundle.
+A native macOS app for inspecting Pico HSMs, managing keys and certificates, signing and verifying data, and installing UF2 firmware. The app includes OpenSC, its key-management profiles, and picotool.
 
 ![Pico HSM Inspector on macOS 27 with a sample Pico HSM and sample keys, certificate, and data object](docs/screenshot.png)
 
 ## Download
 
-Get the ZIP for your Mac’s architecture from [GitHub Releases](https://github.com/KunalAggarwal/PicoHSMInspector/releases). Unzip it and open **Pico HSM Inspector.app**. It runs on macOS 14 or newer. Check the release notes for signing and notarization details.
+Get the ZIP for your Mac’s architecture from [GitHub Releases](https://github.com/KunalAggarwal/PicoHSMInspector/releases). Unzip it and open **Pico HSM Inspector.app**. It runs on macOS 14 or newer, with the files needed for key management included.
 
 ## Use
 
@@ -85,7 +85,7 @@ For a terminal build, set `PICO_CODESIGN_IDENTITY` to your Developer ID Applicat
 
 ## Support
 
-[Buy Kunal a coffee](https://buymeacoffee.com/kunalaggarwal)
+<a href="https://www.buymeacoffee.com/kunalaggarwal" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="60" width="217" style="height: 60px !important; width: 217px !important;"></a>
 
 ## License
 

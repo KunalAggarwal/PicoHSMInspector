@@ -4,6 +4,8 @@ set -euo pipefail
 app="$1"
 archive_destination="$2"
 cache="$3"
+packaging="$(cd "$(dirname "$0")" && pwd)"
+profile_patch="$packaging/opensc-bundle-profiles.patch"
 mkdir -p "$cache"
 cache="$(cd "$cache" && pwd)"
 downloads="$cache/downloads"
@@ -38,7 +40,8 @@ fingerprint="$(printf '%s\n' "${versions[@]}" | shasum -a 256 | cut -c 1-12)"
 build_dir="$cache/build-$arch-$fingerprint"
 openssl="$build_dir/openssl"
 usb="$build_dir/libusb"
-opensc_src="$build_dir/opensc-0.27.1"
+opensc_build="$build_dir/opensc-$(shasum -a 256 "$profile_patch" | cut -c 1-12)"
+opensc_src="$opensc_build/opensc-0.27.1"
 picotool_src="$build_dir/picotool-2.3.1"
 picotool_build="$build_dir/picotool"
 export MACOSX_DEPLOYMENT_TARGET=14.0
@@ -47,11 +50,17 @@ export LDFLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 jobs="$(sysctl -n hw.ncpu)"
 mkdir -p "$build_dir"
 for name in "${archives[@]}"; do
+    [[ "$name" != opensc-* ]] || continue
     source="${name%.tar.*}"
     if [[ ! -d "$build_dir/$source" ]]; then
         tar xf "$downloads/$name" -C "$build_dir"
     fi
 done
+if [[ ! -f "$opensc_src/.bundle-patched" ]]; then
+    mkdir -p "$opensc_build"
+    tar xf "$downloads/opensc-0.27.1.tar.gz" -C "$opensc_build"
+    (cd "$opensc_src" && patch -p1 < "$profile_patch" && touch .bundle-patched)
+fi
 
 if [[ ! -f "$openssl/.built" ]]; then
     echo "Building OpenSSL for $arch"
@@ -100,7 +109,11 @@ fi
 
 libraries="$app/Contents/Frameworks"
 notices="$app/Contents/Resources/Licenses"
-mkdir -p "$libraries" "$notices"
+profiles="$app/Contents/Resources/OpenSC"
+mkdir -p "$libraries" "$notices" "$profiles"
+cp "$opensc_src/src/pkcs15init/"*.profile "$profiles/"
+test -s "$profiles/pkcs15.profile"
+test -s "$profiles/sc-hsm.profile"
 module="$(find "$opensc_src/src/pkcs11/.libs" -maxdepth 1 -type f -name 'opensc-pkcs11.so')"
 [[ -n "$module" ]]
 cp "$module" "$libraries/opensc-pkcs11.so"
@@ -135,4 +148,4 @@ cp "$picotool_src/lib/littlefs/LICENSE.md" "$notices/littlefs.txt"
 cp "$picotool_src/lib/oofatfs/LICENSE" "$notices/FatFs.txt"
 cp THIRD_PARTY.md "$notices/"
 cp LICENSE "$notices/Pico-HSM-Inspector.txt"
-tar -cf "$archive_destination" -C "$downloads" "${archives[@]}"
+tar -cf "$archive_destination" -C "$downloads" "${archives[@]}" -C "$packaging" opensc-bundle-profiles.patch

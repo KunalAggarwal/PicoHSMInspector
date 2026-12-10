@@ -1,0 +1,65 @@
+--- a/src/pkcs15init/profile.c
++++ b/src/pkcs15init/profile.c
+@@ -36,6 +36,9 @@
+ #endif
+ #include <assert.h>
+ #include <stdlib.h>
++#ifdef __APPLE__
++#include <dlfcn.h>
++#endif
+ 
+ #ifdef _WIN32
+ #include <windows.h>
+@@ -322,6 +325,30 @@
+ 	return pro;
+ }
+ 
++#ifdef __APPLE__
++static int
++bundled_profile_directory(char *path, size_t capacity)
++{
++	static const char anchor;
++	static const char suffix[] = "/Contents/Frameworks";
++	Dl_info image;
++	const char *directory_end;
++	size_t suffix_length = sizeof(suffix) - 1;
++	int written;
++
++	/* Resolve relative to this library, even when the app is moved or loaded by a tool. */
++	if (!dladdr(&anchor, &image) || !image.dli_fname)
++		return 0;
++	directory_end = strrchr(image.dli_fname, '/');
++	if (!directory_end || (size_t)(directory_end - image.dli_fname) < suffix_length ||
++			memcmp(directory_end - suffix_length, suffix, suffix_length) != 0)
++		return 0;
++	written = snprintf(path, capacity, "%.*s/Contents/Resources/OpenSC",
++			(int)(directory_end - suffix_length - image.dli_fname), image.dli_fname);
++	return written > 0 && (size_t)written < capacity;
++}
++#endif
++
+ int
+ sc_profile_load(struct sc_profile *profile, const char *filename)
+ {
+@@ -330,13 +357,20 @@
+ 	const char *profile_dir = NULL;
+ 	char path[PATH_MAX];
+ 	int res = 0, i;
++#ifdef __APPLE__
++	char bundled_dir[PATH_MAX];
++#endif
+ #ifdef _WIN32
+ 	char temp_path[PATH_MAX];
+ 	size_t temp_len;
+ #endif
+ 
+ 	LOG_FUNC_CALLED(ctx);
+-	for (i = 0; ctx->conf_blocks[i]; i++) {
++#ifdef __APPLE__
++	if (bundled_profile_directory(bundled_dir, sizeof(bundled_dir)))
++		profile_dir = bundled_dir;
++#endif
++	for (i = 0; !profile_dir && ctx->conf_blocks[i]; i++) {
+ 		profile_dir = scconf_get_str(ctx->conf_blocks[i], "profile_dir", NULL);
+ 		if (profile_dir)
+ 			break;

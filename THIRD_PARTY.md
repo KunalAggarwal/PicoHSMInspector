@@ -5,7 +5,9 @@ and executable are distributed under their respective licenses. License texts
 are included inside the app under `Contents/Resources/Licenses`. Build releases
 include the exact upstream archives as **Pico HSM Inspector Third-Party Sources.tar**.
 `Packaging/bundle-dependencies.sh` pins the source checksums and contains the
-build and library relocation commands.
+build and library relocation commands. The source archive includes
+`opensc-bundle-profiles.patch`, which tells the bundled OpenSC build to load
+its PKCS#15 profiles from the app’s resources.
 
 | Component | License | Source |
 | --- | --- | --- |
